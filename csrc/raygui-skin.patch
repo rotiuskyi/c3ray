@@ -1,0 +1,291 @@
+--- a/raygui.h
++++ b/raygui.h
+@@ -1,3 +1,4 @@
++// ALTERED SOURCE: raygui 5.0 (30e3034) with a runtime skin switch, see raygui-skin.patch. Changes are marked [skin].
+ /*******************************************************************************************
+ *
+ *   raygui v5.0 - A simple and easy-to-use immediate-mode gui library
+@@ -808,6 +809,14 @@
+ RAYGUIAPI void GuiEnableTooltip(void);                          // Enable gui tooltips (global state)
+ RAYGUIAPI void GuiDisableTooltip(void);                         // Disable gui tooltips (global state)
+ RAYGUIAPI void GuiSetTooltip(const char *tooltip);              // Set tooltip string
++
++// [skin] Shape of the controls; a zeroed skin or NULL draws the original raygui look
++typedef struct GuiSkin {
++    float radius;       // Corner radius, 0 selects the original look
++    float railWidth;    // Slider rail thickness
++    float knobRadius;   // Slider knob radius
++} GuiSkin;
++RAYGUIAPI void GuiSetSkin(const GuiSkin *skin);                 // Set gui skin (global state)
+ 
+ // Icons functionality
+ RAYGUIAPI const char *GuiIconText(int iconId, const char *text); // Get text with icon id prepended (if supported)
+@@ -1507,6 +1516,9 @@
+ static bool guiTooltip = false;                 // Tooltip enabled/disabled
+ static const char *guiTooltipPtr = NULL;        // Tooltip string pointer (string provided by user)
+ 
++static GuiSkin guiSkin = { 0 };                 // [skin] Current skin
++#define GUI_SKINNED (guiSkin.radius > 0)         // [skin]
++static bool textEditMode = false;               // [skin] GuiTextInputBox() text is being edited
+ static bool guiControlExclusiveMode = false;    // Gui control exclusive mode (no inputs processed except current control)
+ static Rectangle guiControlExclusiveRec = { 0 }; // Gui control exclusive bounds rectangle, used as an unique identifier
+ 
+@@ -1613,6 +1625,7 @@
+ static const char *GetTextIcon(const char *text, int *iconId);  // Get text icon if provided and move text cursor
+ 
+ static void GuiDrawText(const char *text, Rectangle textBounds, int alignment, Color tint); // Gui draw text using default font
++static void GuiDrawRectangleFlat(Rectangle rec, int borderWidth, Color borderColor, Color color); // [skin] Original GuiDrawRectangle()
+ static void GuiDrawRectangle(Rectangle rec, int borderWidth, Color borderColor, Color color); // Gui draw rectangle using default raygui style
+ 
+ static char **GuiTextSplit(const char *text, char delimiter, int *count); // Split controls text into multiple strings
+@@ -1812,7 +1825,7 @@
+ 
+         // Draw line with embedded text label: "--- text --------------"
+         GuiDrawRectangle(RAYGUI_CLITERAL(Rectangle){ bounds.x, bounds.y + bounds.height/2, RAYGUI_LINE_MARGIN_TEXT - RAYGUI_LINE_TEXT_PADDING, 1 }, 0, BLANK, color);
+-        GuiDrawText(text, textBounds, TEXT_ALIGN_LEFT, color);
++        GuiDrawText(text, textBounds, TEXT_ALIGN_LEFT, GUI_SKINNED? GetColor(GuiGetStyle(LABEL, TEXT + state*3)) : color); // [skin]
+         GuiDrawRectangle(RAYGUI_CLITERAL(Rectangle){ bounds.x + 12 + textBounds.width + 4, bounds.y + bounds.height/2, bounds.width - textBounds.width - RAYGUI_LINE_MARGIN_TEXT - RAYGUI_LINE_TEXT_PADDING, 1 }, 0, BLANK, color);
+     }
+     //--------------------------------------------------------------------
+@@ -2131,7 +2144,7 @@
+ 
+     // Draw control
+     //--------------------------------------------------------------------
+-    if (state == STATE_NORMAL)
++    if ((state == STATE_NORMAL) || (GUI_SKINNED && *active && (state == STATE_FOCUSED))) // [skin]
+     {
+         GuiDrawRectangle(bounds, GuiGetStyle(TOGGLE, BORDER_WIDTH), GetColor(GuiGetStyle(TOGGLE, ((*active)? BORDER_COLOR_PRESSED : (BORDER + state*3)))), GetColor(GuiGetStyle(TOGGLE, ((*active)? BASE_COLOR_PRESSED : (BASE + state*3)))));
+         GuiDrawText(text, GetTextBounds(TOGGLE, bounds), GuiGetStyle(TOGGLE, TEXT_ALIGNMENT), GetColor(GuiGetStyle(TOGGLE, ((*active)? TEXT_COLOR_PRESSED : (TEXT + state*3)))));
+@@ -2295,7 +2308,8 @@
+         GetColor(GuiGetStyle(TOGGLE, BASE_COLOR_NORMAL)));
+ 
+     // Draw internal slider
+-    if (state == STATE_NORMAL) GuiDrawRectangle(slider, 0, BLANK, GetColor(GuiGetStyle(SLIDER, BASE_COLOR_PRESSED)));
++    if (GUI_SKINNED && (state != STATE_DISABLED)) GuiDrawRectangle(slider, 0, BLANK, GetColor(GuiGetStyle(TOGGLE, BASE_COLOR_PRESSED))); // [skin]
++    else if (state == STATE_NORMAL) GuiDrawRectangle(slider, 0, BLANK, GetColor(GuiGetStyle(SLIDER, BASE_COLOR_PRESSED)));
+     else if (state == STATE_FOCUSED) GuiDrawRectangle(slider, 0, BLANK, GetColor(GuiGetStyle(SLIDER, BASE_COLOR_FOCUSED)));
+     else if (state == STATE_PRESSED) GuiDrawRectangle(slider, 0, BLANK, GetColor(GuiGetStyle(SLIDER, BASE_COLOR_PRESSED)));
+ 
+@@ -2308,7 +2322,7 @@
+         textBounds.x = slider.x + slider.width/2 - textBounds.width/2;
+         textBounds.y = bounds.y + bounds.height/2 - GuiGetStyle(DEFAULT, TEXT_SIZE)/2;
+ 
+-        GuiDrawText(items[*active], textBounds, GuiGetStyle(TOGGLE, TEXT_ALIGNMENT), Fade(GetColor(GuiGetStyle(TOGGLE, TEXT + (state*3))), guiAlpha));
++        GuiDrawText(items[*active], textBounds, GuiGetStyle(TOGGLE, TEXT_ALIGNMENT), Fade(GetColor(GuiGetStyle(TOGGLE, (GUI_SKINNED && (state != STATE_DISABLED))? (int)TEXT_COLOR_PRESSED : (int)TEXT + (state*3))), guiAlpha));
+     }
+     //--------------------------------------------------------------------
+ 
+@@ -2374,7 +2388,18 @@
+                             bounds.y + GuiGetStyle(CHECKBOX, BORDER_WIDTH) + GuiGetStyle(CHECKBOX, CHECK_PADDING),
+                             bounds.width - 2*(GuiGetStyle(CHECKBOX, BORDER_WIDTH) + GuiGetStyle(CHECKBOX, CHECK_PADDING)),
+                             bounds.height - 2*(GuiGetStyle(CHECKBOX, BORDER_WIDTH) + GuiGetStyle(CHECKBOX, CHECK_PADDING)) };
+-        GuiDrawRectangle(check, 0, BLANK, GetColor(GuiGetStyle(CHECKBOX, TEXT + state*3)));
++        if (GUI_SKINNED) // [skin] Filled box with a tick
++        {
++            Color tick = GuiFade(GetColor(GuiGetStyle(CHECKBOX, BASE + state*3)), guiAlpha);
++            Vector2 a = { bounds.x + bounds.width*0.24f, bounds.y + bounds.height*0.52f };
++            Vector2 b = { bounds.x + bounds.width*0.43f, bounds.y + bounds.height*0.70f };
++            Vector2 c = { bounds.x + bounds.width*0.78f, bounds.y + bounds.height*0.31f };
++
++            GuiDrawRectangle(bounds, 0, BLANK, GetColor(GuiGetStyle(CHECKBOX, TEXT + state*3)));
++            DrawLineEx(a, b, bounds.width*0.11f, tick);
++            DrawLineEx(b, c, bounds.width*0.11f, tick);
++        }
++        else GuiDrawRectangle(check, 0, BLANK, GetColor(GuiGetStyle(CHECKBOX, TEXT + state*3)));
+     }
+ 
+     GuiDrawText(text, textBounds, (GuiGetStyle(CHECKBOX, TEXT_ALIGNMENT) == TEXT_ALIGN_RIGHT)? TEXT_ALIGN_LEFT : TEXT_ALIGN_RIGHT, GetColor(GuiGetStyle(LABEL, TEXT + (state*3))));
+@@ -3501,6 +3526,26 @@
+ 
+     // Draw control
+     //--------------------------------------------------------------------
++    if (GUI_SKINNED) // [skin] Thin rail and round knob
++    {
++        int fillProp = (state == STATE_NORMAL)? (int)BASE_COLOR_PRESSED : (state == STATE_FOCUSED)? (int)TEXT_COLOR_FOCUSED :
++            (state == STATE_PRESSED)? (int)TEXT_COLOR_PRESSED : (int)TEXT_COLOR_DISABLED;
++        Color fill = GuiFade(GetColor(GuiGetStyle(SLIDER, fillProp)), guiAlpha);
++        Color rail = GuiFade(GetColor(GuiGetStyle(SLIDER, (state != STATE_DISABLED)? BASE_COLOR_NORMAL : BASE_COLOR_DISABLED)), guiAlpha);
++        float ratio = (maxValue > minValue)? (*value - minValue)/(maxValue - minValue) : 0;
++        if (ratio < 0) ratio = 0;
++        else if (ratio > 1) ratio = 1;
++        float cy = bounds.y + bounds.height/2;
++        float inset = (sliderWidth > 2*guiSkin.knobRadius)? sliderWidth/2.0f : guiSkin.knobRadius;
++        float cx = bounds.x + inset + ratio*(bounds.width - 2*inset);
++        float top = cy - guiSkin.railWidth/2;
++
++        DrawRectangleRounded(RAYGUI_CLITERAL(Rectangle){ bounds.x, top, bounds.width, guiSkin.railWidth }, 1, 6, rail);
++        DrawRectangleRounded(RAYGUI_CLITERAL(Rectangle){ bounds.x, top, cx - bounds.x, guiSkin.railWidth }, 1, 6, fill);
++        DrawCircleV(RAYGUI_CLITERAL(Vector2){ cx, cy }, guiSkin.knobRadius, fill);
++    }
++    else
++    {
+     GuiDrawRectangle(bounds, GuiGetStyle(SLIDER, BORDER_WIDTH), GetColor(GuiGetStyle(SLIDER, BORDER + (state*3))), GetColor(GuiGetStyle(SLIDER, (state != STATE_DISABLED)?  BASE_COLOR_NORMAL : BASE_COLOR_DISABLED)));
+ 
+     // Draw slider internal bar (depends on state)
+@@ -3508,6 +3553,7 @@
+     else if (state == STATE_FOCUSED) GuiDrawRectangle(slider, 0, BLANK, GetColor(GuiGetStyle(SLIDER, TEXT_COLOR_FOCUSED)));
+     else if (state == STATE_PRESSED) GuiDrawRectangle(slider, 0, BLANK, GetColor(GuiGetStyle(SLIDER, TEXT_COLOR_PRESSED)));
+     else if (state == STATE_DISABLED) GuiDrawRectangle(slider, 0, BLANK, GetColor(GuiGetStyle(SLIDER, TEXT_COLOR_DISABLED)));
++    }
+ 
+     // Draw left/right text if provided
+     if (textLeft != NULL)
+@@ -3581,6 +3627,14 @@
+     }
+     else
+     {
++        if (GUI_SKINNED) // [skin] Filled rail
++        {
++            GuiDrawRectangle(bounds, 0, BLANK, GetColor(GuiGetStyle(PROGRESSBAR, BASE_COLOR_NORMAL)));
++            progress.y = bounds.y;
++            progress.height = bounds.height;
++        }
++        else
++        {
+         if (*value > minValue)
+         {
+             // Draw progress bar with colored border, more visual
+@@ -3597,6 +3651,7 @@
+             GuiDrawRectangle(RAYGUI_CLITERAL(Rectangle){ bounds.x + (int)progress.width + (float)GuiGetStyle(PROGRESSBAR, BORDER_WIDTH), bounds.y, bounds.width - (float)GuiGetStyle(PROGRESSBAR, BORDER_WIDTH) - (int)progress.width - 1, (float)GuiGetStyle(PROGRESSBAR, BORDER_WIDTH) }, 0, BLANK, GetColor(GuiGetStyle(PROGRESSBAR, BORDER_COLOR_NORMAL)));
+             GuiDrawRectangle(RAYGUI_CLITERAL(Rectangle){ bounds.x + (int)progress.width + (float)GuiGetStyle(PROGRESSBAR, BORDER_WIDTH), bounds.y + bounds.height - 1, bounds.width - (float)GuiGetStyle(PROGRESSBAR, BORDER_WIDTH) - (int)progress.width - 1, (float)GuiGetStyle(PROGRESSBAR, BORDER_WIDTH) }, 0, BLANK, GetColor(GuiGetStyle(PROGRESSBAR, BORDER_COLOR_NORMAL)));
+             GuiDrawRectangle(RAYGUI_CLITERAL(Rectangle){ bounds.x + bounds.width - (float)GuiGetStyle(PROGRESSBAR, BORDER_WIDTH), bounds.y, (float)GuiGetStyle(PROGRESSBAR, BORDER_WIDTH), bounds.height+GuiGetStyle(PROGRESSBAR, BORDER_WIDTH)-1 }, 0, BLANK, GetColor(GuiGetStyle(PROGRESSBAR, BORDER_COLOR_NORMAL)));
++        }
+         }
+ 
+         // Draw slider internal progress bar (depends on state)
+@@ -4066,7 +4121,7 @@
+             for (int y = 0; y < checksY; y++)
+             {
+                 Rectangle check = { bounds.x + x*RAYGUI_COLORBARALPHA_CHECKED_SIZE, bounds.y + y*RAYGUI_COLORBARALPHA_CHECKED_SIZE, RAYGUI_COLORBARALPHA_CHECKED_SIZE, RAYGUI_COLORBARALPHA_CHECKED_SIZE };
+-                GuiDrawRectangle(check, 0, BLANK, ((x + y)%2)? Fade(GetColor(GuiGetStyle(COLORPICKER, BORDER_COLOR_DISABLED)), 0.4f) : Fade(GetColor(GuiGetStyle(COLORPICKER, BASE_COLOR_DISABLED)), 0.4f));
++                GuiDrawRectangleFlat(check, 0, BLANK, ((x + y)%2)? Fade(GetColor(GuiGetStyle(COLORPICKER, BORDER_COLOR_DISABLED)), 0.4f) : Fade(GetColor(GuiGetStyle(COLORPICKER, BASE_COLOR_DISABLED)), 0.4f));
+             }
+         }
+ 
+@@ -4074,10 +4129,10 @@
+     }
+     else DrawRectangleGradientEx(bounds, Fade(GetColor(GuiGetStyle(COLORPICKER, BASE_COLOR_DISABLED)), 0.1f), Fade(GetColor(GuiGetStyle(COLORPICKER, BASE_COLOR_DISABLED)), 0.1f), Fade(GetColor(GuiGetStyle(COLORPICKER, BORDER_COLOR_DISABLED)), guiAlpha), Fade(GetColor(GuiGetStyle(COLORPICKER, BORDER_COLOR_DISABLED)), guiAlpha));
+ 
+-    GuiDrawRectangle(bounds, GuiGetStyle(COLORPICKER, BORDER_WIDTH), GetColor(GuiGetStyle(COLORPICKER, BORDER + state*3)), BLANK);
++    GuiDrawRectangleFlat(bounds, GuiGetStyle(COLORPICKER, BORDER_WIDTH), GetColor(GuiGetStyle(COLORPICKER, BORDER + state*3)), BLANK);
+ 
+     // Draw alpha bar: selector
+-    GuiDrawRectangle(selector, 0, BLANK, GetColor(GuiGetStyle(COLORPICKER, BORDER + state*3)));
++    GuiDrawRectangleFlat(selector, 0, BLANK, GetColor(GuiGetStyle(COLORPICKER, BORDER + state*3)));
+     //--------------------------------------------------------------------
+ 
+     return result;
+@@ -4185,10 +4240,10 @@
+             Fade(GetColor(GuiGetStyle(COLORPICKER, BORDER_COLOR_DISABLED)), guiAlpha), Fade(Fade(GetColor(GuiGetStyle(COLORPICKER, BASE_COLOR_DISABLED)), 0.1f), guiAlpha));
+     }
+ 
+-    GuiDrawRectangle(bounds, GuiGetStyle(COLORPICKER, BORDER_WIDTH), GetColor(GuiGetStyle(COLORPICKER, BORDER + state*3)), BLANK);
++    GuiDrawRectangleFlat(bounds, GuiGetStyle(COLORPICKER, BORDER_WIDTH), GetColor(GuiGetStyle(COLORPICKER, BORDER + state*3)), BLANK);
+ 
+     // Draw hue bar: selector
+-    GuiDrawRectangle(selector, 0, BLANK, GetColor(GuiGetStyle(COLORPICKER, BORDER + state*3)));
++    GuiDrawRectangleFlat(selector, 0, BLANK, GetColor(GuiGetStyle(COLORPICKER, BORDER + state*3)));
+     //--------------------------------------------------------------------
+ 
+     return result;
+@@ -4344,14 +4399,14 @@
+ 
+         // Draw color picker: selector
+         Rectangle selector = { pickerSelector.x - GuiGetStyle(COLORPICKER, COLOR_SELECTOR_SIZE)/2, pickerSelector.y - GuiGetStyle(COLORPICKER, COLOR_SELECTOR_SIZE)/2, (float)GuiGetStyle(COLORPICKER, COLOR_SELECTOR_SIZE), (float)GuiGetStyle(COLORPICKER, COLOR_SELECTOR_SIZE) };
+-        GuiDrawRectangle(selector, 0, BLANK, colWhite);
++        GuiDrawRectangleFlat(selector, 0, BLANK, colWhite);
+     }
+     else
+     {
+         DrawRectangleGradientEx(bounds, Fade(Fade(GetColor(GuiGetStyle(COLORPICKER, BASE_COLOR_DISABLED)), 0.1f), guiAlpha), Fade(Fade(colBlack, 0.6f), guiAlpha), Fade(Fade(colBlack, 0.6f), guiAlpha), Fade(Fade(GetColor(GuiGetStyle(COLORPICKER, BORDER_COLOR_DISABLED)), 0.6f), guiAlpha));
+     }
+ 
+-    GuiDrawRectangle(bounds, GuiGetStyle(COLORPICKER, BORDER_WIDTH), GetColor(GuiGetStyle(COLORPICKER, BORDER + state*3)), BLANK);
++    GuiDrawRectangleFlat(bounds, GuiGetStyle(COLORPICKER, BORDER_WIDTH), GetColor(GuiGetStyle(COLORPICKER, BORDER + state*3)), BLANK);
+     //--------------------------------------------------------------------
+ 
+     return result;
+@@ -4436,7 +4491,7 @@
+ 
+     // Used to enable text edit mode
+     // WARNING: No more than one GuiTextInputBox() should be open at the same time
+-    static bool textEditMode = false;
++    // [skin] textEditMode is global, so that the application can read and reset it
+ 
+     int buttonCount = 0;
+     char **btnTextList = GuiTextSplit(btnText, ';', &buttonCount);
+@@ -5780,7 +5835,7 @@
+ }
+ 
+ // Gui draw rectangle using default raygui plain style with borders
+-static void GuiDrawRectangle(Rectangle rec, int borderWidth, Color borderColor, Color color)
++static void GuiDrawRectangleFlat(Rectangle rec, int borderWidth, Color borderColor, Color color)
+ {
+     if (color.a > 0)
+     {
+@@ -5799,9 +5854,46 @@
+ 
+ #if defined(RAYGUI_DEBUG_RECS_BOUNDS)
+     DrawRectangle((int)rec.x, (int)rec.y, (int)rec.width, (int)rec.height, Fade(RED, 0.4f));
++#endif
++}
++
++// [skin] Draw rectangle with the corners of the current skin
++static void GuiDrawRectangle(Rectangle rec, int borderWidth, Color borderColor, Color color)
++{
++    float size = (rec.width < rec.height)? rec.width : rec.height;
++
++    // Lines, cursors and other thin parts stay sharp
++    if (!GUI_SKINNED || (size < 2*guiSkin.radius) || (size <= 4))
++    {
++        GuiDrawRectangleFlat(rec, borderWidth, borderColor, color);
++        return;
++    }
++
++    if (color.a > 0) DrawRectangleRounded(rec, 2*guiSkin.radius/size, 6, GuiFade(color, guiAlpha));
++
++    if ((borderWidth > 0) && (borderColor.a > 0))
++    {
++        // The border goes inside of the rectangle
++#if (RAYLIB_VERSION_MAJOR > 6) || ((RAYLIB_VERSION_MAJOR == 6) && (RAYLIB_VERSION_MINOR >= 2))
++        DrawRectangleRoundedLinesEx(rec, 2*guiSkin.radius/size, 6, (float)borderWidth, GuiFade(borderColor, guiAlpha));
++#else
++        // raylib < 6.2 draws the outline outside of the given rectangle
++        Rectangle inner = { rec.x + borderWidth, rec.y + borderWidth, rec.width - 2*borderWidth, rec.height - 2*borderWidth };
++        float innerSize = size - 2*borderWidth;
++        float innerRadius = (guiSkin.radius > borderWidth)? guiSkin.radius - borderWidth : 0;
++
++        if (innerSize > 0) DrawRectangleRoundedLinesEx(inner, 2*innerRadius/innerSize, 6, (float)borderWidth, GuiFade(borderColor, guiAlpha));
+ #endif
++    }
+ }
+ 
++// [skin] Set gui skin
++void GuiSetSkin(const GuiSkin *skin)
++{
++    GuiSkin none = { 0 };
++    guiSkin = (skin != NULL)? *skin : none;
++}
++
+ // Draw tooltip using control bounds
+ static void GuiTooltip(Rectangle controlRec)
+ {
+@@ -5973,10 +6065,18 @@
+ 
+     // Draw control
+     //--------------------------------------------------------------------
++    if (GUI_SKINNED) // [skin] Colors of the scrollbar itself
++    {
++        GuiDrawRectangle(bounds, 0, BLANK, GetColor(GuiGetStyle(SCROLLBAR, BASE_COLOR_NORMAL)));
++        GuiDrawRectangle(slider, 0, BLANK, GetColor(GuiGetStyle(SCROLLBAR, BORDER + state*3)));
++    }
++    else
++    {
+     GuiDrawRectangle(bounds, GuiGetStyle(SCROLLBAR, BORDER_WIDTH), GetColor(GuiGetStyle(LISTVIEW, BORDER + state*3)), GetColor(GuiGetStyle(DEFAULT, BORDER_COLOR_DISABLED)));   // Draw the background
+ 
+     GuiDrawRectangle(scrollbar, 0, BLANK, GetColor(GuiGetStyle(BUTTON, BASE_COLOR_NORMAL)));     // Draw the scrollbar active area background
+     GuiDrawRectangle(slider, 0, BLANK, GetColor(GuiGetStyle(SLIDER, BORDER + state*3)));         // Draw the slider bar
++    }
+ 
+     // Draw arrows (using icon if available)
+     if (GuiGetStyle(SCROLLBAR, ARROWS_VISIBLE))
