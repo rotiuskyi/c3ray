@@ -192,6 +192,5 @@ If the raylib version has changed, take the matching `csrc/raylib.h`.
 
 ### Limitations
 
-- The `c3ray` target is for macOS only.
 - raylib 6.0 has no HiDPI in the browser, so `src/screen.c3` handles scaling: take the screen size and clipping from there, not from `rl`.
 - A palette with the `ORIGINAL` skin: the scrollbar takes the color of the button (this is how raygui works).
