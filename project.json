@@ -37,6 +37,12 @@
       // and overrides of global settings here.
       "cflags": "-mmacosx-version-min=11.0",
     },
+    // Build on Linux: c3c build linux
+    "linux": {
+      "type": "executable",
+      "target": "linux-x64",
+      "name": "c3ray",
+    },
     // Browser build, needs Emscripten: c3c build web
     "web": {
       "type": "executable",

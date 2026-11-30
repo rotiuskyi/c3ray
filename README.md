@@ -4,11 +4,23 @@
 
 ```sh
 c3c run c3ray     # macOS
+c3c run linux     # Linux x64, see below
 c3c build web     # browser, needs Emscripten
 python3 -m http.server -d build/web
 ```
 
 Browser page: `web/shell.html`.
+
+### Linux
+
+Build on Linux itself. Requires x64, glibc 2.38+ and X11 or XWayland. Packages for Ubuntu 24.04:
+
+```sh
+sudo apt install gcc libc6-dev libx11-dev libxrandr-dev libxinerama-dev \
+                 libxi-dev libxcursor-dev libgl1 libgl1-mesa-dri
+```
+
+ARM64 needs its own `libraylib.a` and `libraygui.a`: the package has none.
 
 ## UI examples
 
@@ -180,6 +192,6 @@ If the raylib version has changed, take the matching `csrc/raylib.h`.
 
 ### Limitations
 
-- The `c3ray` target is meant for macOS; on other systems remove `-mmacosx-version-min`.
+- The `c3ray` target is for macOS only.
 - raylib 6.0 has no HiDPI in the browser, so `src/screen.c3` handles scaling: take the screen size and clipping from there, not from `rl`.
 - A palette with the `ORIGINAL` skin: the scrollbar takes the color of the button (this is how raygui works).
